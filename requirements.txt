@@ -1,0 +1,22 @@
+# Evcil Hayvan İzleme ve Yasak Bölge İhlal Tespiti - gerekli paketler (Python 3.13'te denendi)
+#
+# ÖNCE PyTorch: NVIDIA ekran kartı varsa CUDA'lı sürüm (çok daha hızlı):
+#   pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+# Ekran kartı yoksa bu adımı atla; aşağıdaki komut CPU sürümünü kurar.
+#
+# SONRA:  pip install -r requirements.txt
+
+ultralytics==8.4.215
+opencv-python==5.1.0.95
+streamlit==1.67.0
+streamlit-image-coordinates==0.4.1
+shapely==2.2.0
+pandas==3.1.1
+altair==6.3.0
+numpy==2.5.5
+requests==2.34.2
+
+# Roboflow yükleme/indirme (roboflow_islem.py) AYRI bir ortamda kurulmalı, çünkü kendi OpenCV
+# sürümünü getirip kamera penceresini bozabiliyor:
+#   python -m venv .venv_roboflow
+#   .venv_roboflow\Scripts\pip install roboflow
