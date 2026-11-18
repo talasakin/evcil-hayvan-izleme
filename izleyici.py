@@ -42,6 +42,24 @@ def open_camera(idx):
     return None, None
 
 
+def ip_kamera_ac(url):
+    """Telefondaki IP kamera uygulamasının yayınını açar (ör. http://192.168.1.5:8080/video).
+    Bağlanamazsa 5 sn içinde vazgeçer (adres yanlışsa panel uzun süre donmasın)."""
+    if not url:
+        return None
+    try:
+        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
+                                                     cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000])
+    except Exception:
+        return None
+    if cap.isOpened():
+        ok, _ = cap.read()
+        if ok:
+            return cap
+    cap.release()
+    return None
+
+
 def _zones_mtime():
     return os.path.getmtime(ZONES_PATH) if os.path.exists(ZONES_PATH) else 0
 
@@ -53,6 +71,7 @@ class Izleyici:
         # Panelden değiştirilen ayarlar (tüm cihazlar ortak kullanır)
         self.ayar = {"cam_index": 0, "conf": 0.4, "streak_needed": 5, "cooldown": 10, "telegram": False,
                      "kaynak": "kamera", "video": None, "model": HAZIR_MODEL,
+                     "ip_url": "",         # telefon kamerası yayın adresi (kaynak "ip" iken)
                      "yontem": "ortusme",  # "ortusme" (kutunun %X'i bölgede) veya "ayak" (alt-orta nokta)
                      "oran": 0.30}         # örtüşme yönteminde eşik
         self._thread = None
@@ -120,6 +139,14 @@ class Izleyici:
                 return None, None
             self.backend = "video"
             return cap, cap.get(cv2.CAP_PROP_FPS) or 25
+        if a["kaynak"] == "ip":
+            cap = ip_kamera_ac(a["ip_url"])
+            if cap is None:
+                self.hata = (f"Telefon kamerasına bağlanılamadı ({a['ip_url'] or 'adres boş'}). "
+                             "Telefon ve bilgisayar aynı Wi-Fi'de mi, uygulamada yayın başladı mı?")
+                return None, None
+            self.backend = "telefon (IP kamera)"
+            return cap, None
         cap, self.backend = open_camera(int(a["cam_index"]))
         if cap is None:
             self.hata = "Kamera açılamadı. Başka bir program kullanıyor olabilir veya kamera numarası yanlış."
@@ -150,7 +177,15 @@ class Izleyici:
                     if video_fps and basarisiz < 3:  # video bitti -> başa sar, döngüde oynat
                         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         continue
-                    self.hata = "Görüntü alınamadı." if not video_fps else "Video okunamadı."
+                    if a0["kaynak"] == "ip" and basarisiz < 40:
+                        # Wi-Fi anlık kopabilir: biraz bekle, 20. denemede bağlantıyı baştan kur
+                        time.sleep(0.25)
+                        if basarisiz == 20:
+                            cap.release()
+                            cap = ip_kamera_ac(a0["ip_url"]) or cap
+                        continue
+                    self.hata = {"video": "Video okunamadı.",
+                                 "ip": "Telefon kamerasıyla bağlantı koptu."}.get(a0["kaynak"], "Görüntü alınamadı.")
                     break
                 basarisiz = 0
                 if _zones_mtime() != zm:  # panelden bölge eklendi/silindi -> yeniden oku

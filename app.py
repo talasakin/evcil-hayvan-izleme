@@ -16,7 +16,7 @@ from ayarlar import AyarHatasi, secrets_oku
 from db import init_db, get_violations
 import tanima
 from istatistik import istatistik_sekmesi
-from izleyici import HAZIR_MODEL, VIDEO_KLASORU, Izleyici, open_camera
+from izleyici import HAZIR_MODEL, VIDEO_KLASORU, Izleyici, ip_kamera_ac, open_camera
 from zones import load_zones, save_zones, draw_zones, hours_text
 
 st.set_page_config(page_title="Evcil Hayvan İzleme", layout="wide")
@@ -155,6 +155,13 @@ def grab_frame(idx):
     izl = get_izleyici()
     if izl.calisiyor:
         return None if izl.ham_kare is None else izl.ham_kare.copy()
+    if izl.ayar["kaynak"] == "ip":  # telefon kamerası seçiliyse ondan bir kare
+        cap = ip_kamera_ac(izl.ayar["ip_url"])
+        if cap is None:
+            return None
+        ok, frame = cap.read()
+        cap.release()
+        return frame if ok else None
     if izl.ayar["kaynak"] == "video":  # video seçiliyse onun ilk karesi
         if not izl.ayar["video"]:
             return None
@@ -313,12 +320,20 @@ st.sidebar.selectbox("Model", modeller, index=modeller.index(ayar["model"]), key
                      format_func=model_adi, on_change=ayar_kaydet, args=("model",),
                      disabled=kilitli, help=kilit_notu)
 
-st.sidebar.radio("Görüntü kaynağı", ["kamera", "video"], index=0 if ayar["kaynak"] == "kamera" else 1,
-                 key="kaynak", format_func={"kamera": "📷 Kamera", "video": "🎞️ Video dosyası"}.get,
-                 horizontal=True, on_change=ayar_kaydet, args=("kaynak",), disabled=kilitli, help=kilit_notu)
+KAYNAKLAR = {"kamera": "📷 Kamera", "ip": "📱 Telefon kamerası", "video": "🎞️ Video dosyası"}
+st.sidebar.radio("Görüntü kaynağı", list(KAYNAKLAR), index=list(KAYNAKLAR).index(ayar["kaynak"]),
+                 key="kaynak", format_func=KAYNAKLAR.get,
+                 on_change=ayar_kaydet, args=("kaynak",), disabled=kilitli, help=kilit_notu)
 if ayar["kaynak"] == "kamera":
     st.sidebar.number_input("Kamera no", 0, 5, int(ayar["cam_index"]), key="cam_index",
                             on_change=ayar_kaydet, args=("cam_index",), disabled=kilitli, help=kilit_notu)
+elif ayar["kaynak"] == "ip":
+    st.sidebar.text_input("Telefonun yayın adresi", ayar["ip_url"], key="ip_url",
+                          placeholder="http://192.168.1.5:8080/video",
+                          on_change=ayar_kaydet, args=("ip_url",), disabled=kilitli,
+                          help="Telefondaki IP kamera uygulamasının gösterdiği adres. "
+                               "IP Webcam (Android): http://IP:8080/video  ·  DroidCam: http://IP:4747/video")
+    st.sidebar.caption("Telefon ve bilgisayar aynı Wi-Fi'de olmalı.")
 else:
     videolar = video_listesi()
     if videolar:
