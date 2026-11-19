@@ -383,22 +383,18 @@ elif st.sidebar.button("Deneme mesajı gönder"):
         st.sidebar.success("Gönderildi, telefonuna bak.")
     except Exception as e:
         st.sidebar.error(f"Gönderilemedi: {e}")
-st.sidebar.caption("Cihaz: " + ("GPU" if izl.device == 0 else "CPU"))
 if izl.backend is not None:
     st.sidebar.caption(f"Kamera arka ucu: {izl.backend}")
 
-# Telefondan erişim bilgisi
-st.sidebar.divider()
+# Telefondan erişim bilgisi (sadece telefondan erişim açıkken görünür)
 if st.get_option("server.address") == "0.0.0.0":
+    st.sidebar.divider()
     ip = yerel_ip()
     port = st.get_option("server.port")
     st.sidebar.markdown(f"📱 **Telefondan aç:**  \n`http://{ip}:{port}`" if ip else "📱 Ağ adresi bulunamadı.")
     if not panel_sifresi():
         st.sidebar.warning("Panel şifresiz! Aynı Wi-Fi'deki herkes kamerayı görebilir. "
                            "secrets.toml'a [panel] sifre ekle.")
-else:
-    st.sidebar.caption("📱 Telefondan erişim kapalı. Açmak için:  \n"
-                       "`streamlit run app.py --server.address 0.0.0.0`")
 
 st.title("🐾 Evcil Hayvan İzleme ve Yasak Bölge İhlal Tespiti")
 tab_live, tab_zone, tab_pet, tab_hist, tab_stat = st.tabs(
