@@ -1,24 +1,13 @@
-"""İhlal olunca Telegram'a fotoğraflı bildirim gönderir.
-
-Ayarlar .streamlit/secrets.toml dosyasında durur (şablon: .streamlit/secrets.toml.ornek):
-    [telegram]
-    token = "123456:ABC..."   # BotFather'ın verdiği bot anahtarı
-    chat_id = "123456789"     # mesajın gideceği sohbet
-
-Komut satırından:
-    python bildirim.py   -> chat_id boşsa bulur ve yazdırır, doluysa deneme mesajı gönderir
-"""
 import threading
 
 import requests
 
 from ayarlar import SECRETS_PATH as AYAR_DOSYASI, AyarHatasi, secrets_oku
 API = "https://api.telegram.org/bot{token}/{metot}"
-ZAMAN_ASIMI = 15  # saniye
+ZAMAN_ASIMI = 15
 
 
 def ayarlari_oku():
-    """(token, chat_id) döndürür; dosya, değer yoksa ya da dosya bozuksa boş metin."""
     try:
         t = secrets_oku().get("telegram", {})
     except AyarHatasi as e:
@@ -53,8 +42,6 @@ def foto_gonder(yol, aciklama):
 
 
 def ihlal_bildir(hayvan, guven, bolge, yol, zaman, ad=None):
-    """Arka planda gönderir; kamera döngüsü internet yüzünden yavaşlamaz. Hata olursa sadece yazdırır.
-    ad: tanınan hayvanın adı (kayıtlı hayvan yoksa None)."""
     turkce = {"cat": "Kedi", "dog": "Köpek"}.get(hayvan, hayvan)
     kim = f"{ad} ({turkce})" if ad else turkce
     aciklama = f"🚨 Yasak bölge ihlali\n🐾 {kim} (%{guven * 100:.0f})\n📍 {bolge}\n🕒 {zaman}"
@@ -62,14 +49,13 @@ def ihlal_bildir(hayvan, guven, bolge, yol, zaman, ad=None):
     def gorev():
         try:
             foto_gonder(yol, aciklama)
-        except Exception as e:  # internet yoksa vs. uygulama çökmesin
+        except Exception as e:
             print("Telegram bildirimi gönderilemedi:", e)
 
     threading.Thread(target=gorev, daemon=True).start()
 
 
 def chat_id_bul(token):
-    """Bota son yazan kişilerin sohbet numaralarını döndürür."""
     sonuc = _istek("getUpdates", token)
     bulunan = {}
     for u in sonuc:

@@ -1,17 +1,3 @@
-"""YOLO sürümlerini (v8n, v10n, 11n) hız ve kaynak kullanımı açısından karşılaştırır.
-
-Ölçülenler (her model aynı görüntüyle, aynı ayarlarla):
-  Parametre (M), GFLOPs   : model büyüklüğü / hesap yükü (düşük = hafif)
-  GPU FPS (uçtan uca)     : ön işleme + model + son işleme, panelde gördüğün hıza en yakın değer
-  GPU FPS (sadece model)  : yalnızca ağın çalışma süresi
-  GPU bellek (MB)         : tahmin sırasında en yüksek GPU bellek kullanımı
-  CPU FPS                 : ekran kartı olmayan bir bilgisayarda beklenen hız
-  mAP50 / mAP50-95        : sadece veri seti hazırsa (veri/roboflow/data.yaml), kedi/köpek test setinde
-
-Kullanım:  python yolo_hiz.py              (CPU ölçümü dahil)
-           python yolo_hiz.py --cpu-yok    (CPU ölçümünü atla, daha hızlı)
-Çıktı:     sonuclar/yolo_hiz.csv ve sonuclar/yolo_hiz.md
-"""
 import argparse
 import os
 from pathlib import Path
@@ -25,12 +11,11 @@ from ultralytics import YOLO
 from ultralytics.utils.torch_utils import get_flops, get_num_params
 
 MODELLER = {"YOLOv8n": "yolov8n.pt", "YOLOv10n": "yolov10n.pt", "YOLO11n": "yolo11n.pt"}
-KEDI_KOPEK = [15, 16]  # COCO sınıfları, panelle aynı ayar
+KEDI_KOPEK = [15, 16]
 
 
 def hiz_olc(model, img, device, tekrar, isinma=10):
-    """FPS ölçer. Dönen: (uçtan uca FPS, sadece model FPS)."""
-    for _ in range(isinma):  # ilk çalıştırmalar yavaştır, sayılmaz
+    for _ in range(isinma):
         model.predict(img, classes=KEDI_KOPEK, device=device, verbose=False)
     toplam, sadece_model = [], []
     for _ in range(tekrar):
@@ -48,7 +33,6 @@ def main():
     p.add_argument("--cikti", default="sonuclar")
     a = p.parse_args()
 
-    # Herkes aynı görüntüyle ölçülsün: Ultralytics'in örnek görüntüsü (640 genişliğe ölçekli)
     img = cv2.imread(str(Path(ultralytics.__file__).parent / "assets" / "bus.jpg"))
     img = cv2.resize(img, (640, int(img.shape[0] * 640 / img.shape[1])))
     gpu = torch.cuda.is_available()
@@ -66,11 +50,10 @@ def main():
     satirlar, modeller = [], {}
     for ad, dosya in MODELLER.items():
         print(f"\n--- {ad} ---")
-        model = YOLO(dosya)  # dosya yoksa Ultralytics'ten otomatik indirilir
+        model = YOLO(dosya)
         params, gflops = get_num_params(model.model), get_flops(model.model, imgsz=640)
         s = {"Model": ad, "Parametre (M)": round(params / 1e6, 2), "GFLOPs": round(gflops, 1)}
         if gpu:
-            # Bellek: sadece bu modelin eklediği kısım (öncekiler sayılmasın)
             taban = torch.cuda.memory_allocated()
             torch.cuda.reset_peak_memory_stats()
             hiz_olc(model, img, 0, 20)
@@ -79,7 +62,6 @@ def main():
         satirlar.append(s)
 
     if gpu:
-        # 3 tur, her turda sıra değişir; ekran kartı ısınması/sırası kimseyi kayırmasın. Ortanca alınır.
         olcum = {ad: [] for ad in modeller}
         adlar = list(modeller)
         for tur in range(3):

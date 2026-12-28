@@ -1,19 +1,3 @@
-"""Roboflow işlemleri: veri setini yükle, veri artırımlı sürüm oluştur, YOLOv11 formatında indir.
-
-ÖNEMLİ: Bu betik projenin normal ortamında DEĞİL, ayrı .venv_roboflow ortamında çalışır.
-(Roboflow paketi farklı bir OpenCV kuruyor; ana ortama kurulursa kamera penceresi bozulabilir.)
-
-Ayarlar .streamlit/secrets.toml içinde:
-    [roboflow]
-    api_key = "..."          # Roboflow > Settings > API Keys > Private API Key
-    proje = "evcil-hayvan"   # proje adı (yoksa yükleme sırasında oluşturulur)
-
-Kullanım:
-    .venv_roboflow\\Scripts\\python.exe roboflow_islem.py yukle      # veri/coco_kedikopek -> Roboflow
-    .venv_roboflow\\Scripts\\python.exe roboflow_islem.py versiyon   # artırımlı sürüm oluştur
-    .venv_roboflow\\Scripts\\python.exe roboflow_islem.py indir      # son sürümü veri/roboflow'a indir
-    .venv_roboflow\\Scripts\\python.exe roboflow_islem.py hepsi      # üçü sırayla
-"""
 import argparse
 import sys
 import time
@@ -24,13 +8,12 @@ KAYNAK = "veri/coco_kedikopek"
 HEDEF = "veri/roboflow"
 FORMAT = "yolov11"
 
-# Veri artırımı (sadece eğitim fotoğraflarına uygulanır; her fotoğraftan 3 çeşit üretilir)
 ARTIRIM = {
     "augmentation": {
-        "flip": {"horizontal": True, "vertical": False},           # yatay çevirme
-        "brightness": {"brighten": True, "darken": True, "percent": 20},  # ±%20 parlaklık (gece/gündüz)
-        "blur": {"pixels": 1},                                       # hafif bulanıklık (ucuz webcam)
-        "noise": {"percent": 2},                                     # hafif kumlanma (karanlık oda)
+        "flip": {"horizontal": True, "vertical": False},
+        "brightness": {"brighten": True, "darken": True, "percent": 20},
+        "blur": {"pixels": 1},
+        "noise": {"percent": 2},
         "image": {"versions": 3},
     },
     "preprocessing": {"auto-orient": True},
@@ -51,7 +34,7 @@ def ayarlar():
 def baglan():
     from roboflow import Roboflow
     anahtar, proje = ayarlar()
-    ws = Roboflow(api_key=anahtar).workspace()  # anahtarın ait olduğu çalışma alanı
+    ws = Roboflow(api_key=anahtar).workspace()
     print(f"Çalışma alanı: {getattr(ws, 'url', '?')}  proje: {proje}")
     return ws, proje
 
@@ -76,7 +59,7 @@ def indir(ws, proje, no=None):
         if not surumler:
             sys.exit("Projede henüz sürüm yok. Önce: roboflow_islem.py versiyon")
         no = max(int(str(v.version).split("/")[-1]) for v in surumler)
-    for deneme in range(40):  # sürüm hazırlanıyorsa bekle (en fazla ~10 dk)
+    for deneme in range(40):
         try:
             p.version(no).download(FORMAT, location=HEDEF, overwrite=True)
             print(f"v{no} indirildi: {HEDEF}/data.yaml")
@@ -88,8 +71,6 @@ def indir(ws, proje, no=None):
 
 
 def bos_fotolari_ekle():
-    """Roboflow etiketi boş (hayvansız) fotoğrafları 'etiketsiz' sayıp sürüme almıyor.
-    Yanlış alarmı azaltmak için önemliler -> yerel kopyadan indirilen sete geri eklenir."""
     import shutil
     from pathlib import Path
     adet = 0
@@ -99,7 +80,7 @@ def bos_fotolari_ekle():
             continue
         for etiket in (kaynak / "labels").glob("*.txt"):
             if etiket.read_text().strip():
-                continue  # hayvanlı fotoğraf, Roboflow'dan zaten geldi
+                continue
             foto = kaynak / "images" / f"{etiket.stem}.jpg"
             if foto.exists() and not (hedef / "images" / foto.name).exists():
                 shutil.copy2(foto, hedef / "images" / foto.name)

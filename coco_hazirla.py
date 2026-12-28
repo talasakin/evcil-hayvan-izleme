@@ -1,19 +1,3 @@
-"""COCO 2017'den kedi/köpek veri seti hazırlar (YOLO formatında, Roboflow dışa aktarımıyla aynı düzen).
-
-Kaynaklar:
-  Etiketler  : Ultralytics'in YOLO formatına çevirdiği COCO etiketleri (coco2017labels.zip, ~46 MB)
-  Fotoğraflar: images.cocodataset.org (sadece seçilen ~2.000 fotoğraf indirilir)
-
-Bölümler:
-  train : COCO train2017'den kedi/köpekli fotoğraflar + hayvansız ev fotoğrafları (koltuk/yatak/masa/sandalye)
-  valid : COCO train2017'den (train ile çakışmayan) aynı karışım
-  test  : COCO val2017'den. Hazır COCO modeli val2017 ile EĞİTİLMEDİ, bu yüzden karşılaştırma adil olur.
-Hayvansız fotoğraflar etiketsizdir; yanlış alarm oranı bunlarla ölçülür.
-
-Sınıflar: 0 = cat, 1 = dog
-Kullanım: python coco_hazirla.py        (yarıda kalırsa tekrar çalıştır, inmiş olanları atlar)
-Lisans: COCO etiketleri CC BY 4.0; fotoğraflar Flickr kullanım koşullarına tabidir (akademik kullanım uygundur).
-"""
 import os
 import random
 import time
@@ -29,11 +13,11 @@ KAYNAK = Path("veri/coco_kaynak")
 HEDEF = Path("veri/coco_kedikopek")
 
 COCO_KEDI, COCO_KOPEK = 15, 16
-EV_ESYASI = {56, 57, 59, 60}  # sandalye, koltuk, yatak, yemek masası -> hayvansız ev fotoğrafı adayları
-ADET = {  # (hayvanlı, hayvansız)
+EV_ESYASI = {56, 57, 59, 60}
+ADET = {
     "train": (1300, 130),
     "valid": (300, 30),
-    "test": (None, 100),  # None = val2017'deki tüm kedi/köpekli fotoğraflar
+    "test": (None, 100),
 }
 
 
@@ -46,7 +30,7 @@ def indir(url, yol, deneme=3):
             with open(gecici, "wb") as f:
                 for parca in r.iter_content(1 << 16):
                     f.write(parca)
-            gecici.replace(yol)  # yarım dosya kalmasın
+            gecici.replace(yol)
             return True
         except Exception as e:
             if i == deneme - 1:
@@ -56,7 +40,6 @@ def indir(url, yol, deneme=3):
 
 
 def etiketleri_tara(zf, bolum):
-    """Her fotoğraf için: kedi/köpek satırları (yeni sınıf numarasıyla) ve ev eşyası var mı."""
     onek = f"coco/labels/{bolum}/"
     hayvanli, hayvansiz = {}, []
     for ad in zf.namelist():
@@ -89,7 +72,7 @@ def main():
     print(f"  train2017: {len(tr_hayvan)} kedi/köpekli, {len(tr_bos)} hayvansız ev fotoğrafı")
     print(f"  val2017  : {len(va_hayvan)} kedi/köpekli, {len(va_bos)} hayvansız ev fotoğrafı")
 
-    rnd = random.Random(0)  # her çalıştırmada aynı seçim
+    rnd = random.Random(0)
     tr_liste = sorted(tr_hayvan)
     rnd.shuffle(tr_liste)
     rnd.shuffle(tr_bos)

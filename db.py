@@ -2,7 +2,6 @@ import os
 import sqlite3
 from datetime import datetime
 
-# Normalde violations.db; deneme için başka dosya verilebilir:  $env:IHLAL_DB="demo.db"
 DB_PATH = os.environ.get("IHLAL_DB", "violations.db")
 
 def init_db():
@@ -17,7 +16,6 @@ def init_db():
                 image_path TEXT,
                 pet_name TEXT
             )""")
-        # Eski veritabanlarında "hangi hayvan" sütunu yok -> ekle (eski kayıtlar boş kalır)
         sutunlar = [r[1] for r in con.execute("PRAGMA table_info(violations)")]
         if "pet_name" not in sutunlar:
             con.execute("ALTER TABLE violations ADD COLUMN pet_name TEXT")
@@ -37,7 +35,6 @@ def get_violations(limit=50):
             "FROM violations ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
 
 def get_all_violations():
-    """İstatistikler için tüm kayıtlar: (zaman, hayvan türü, güven, bölge, hayvan adı)."""
     with sqlite3.connect(DB_PATH) as con:
         return con.execute(
             "SELECT timestamp, animal, confidence, zone_name, pet_name FROM violations").fetchall()

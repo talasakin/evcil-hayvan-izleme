@@ -1,21 +1,3 @@
-"""Dört modeli aynı test setinde karşılaştırır ve tablo üretir.
-
-  1. Hazır model (COCO)      : yolo11n.pt, hiç eğitim yok
-  2. Backbone dondurulmuş    : deneyler/donuk/weights/best.pt
-  3. Tam fine-tune           : deneyler/tam/weights/best.pt
-  4. Sıfırdan eğitim         : deneyler/sifirdan/weights/best.pt
-
-Ölçütler:
-  mAP50, mAP50-95 : tespit doğruluğu (yüksek = iyi)
-  FPS             : saniyede işlenen kare (ön işleme + model + son işleme)
-  Yanlış alarm    : hayvan OLMAYAN test karelerinin kaçında alarm eşiğini geçen tespit çıktı (düşük = iyi)
-  Hatalı tespit   : eşiği geçen tespitlerin kaçı gerçek bir hayvana denk gelmedi (düşük = iyi)
-
-Hepsi tek bir kodla ölçülür, böylece hazır model de eğitilenlerle adil şekilde kıyaslanır.
-
-Kullanım:  python karsilastir.py
-Çıktı:     sonuclar/karsilastirma.csv ve sonuclar/karsilastirma.md
-"""
 import argparse
 import os
 from pathlib import Path
@@ -28,13 +10,12 @@ from ultralytics import YOLO
 from ultralytics.data.utils import check_det_dataset
 from ultralytics.utils.metrics import ap_per_class, box_iou
 
-ALARM_CONF = 0.4  # app.py'deki güven eşiğiyle aynı
-IOUV = np.linspace(0.5, 0.95, 10)  # mAP50-95 için IoU eşikleri
+ALARM_CONF = 0.4
+IOUV = np.linspace(0.5, 0.95, 10)
 COCO_KEDI, COCO_KOPEK = 15, 16
 
 
 def veri_setini_oku(data_yaml):
-    """data.yaml'dan sınıf adlarını ve test görüntü klasörünü bulur (yolları Ultralytics çözer)."""
     d = check_det_dataset(data_yaml)
     klasor = Path(d.get("test") or d["val"])
     if not klasor.exists():
@@ -43,7 +24,6 @@ def veri_setini_oku(data_yaml):
 
 
 def etiketleri_oku(goruntu_yolu, w, h):
-    """YOLO etiket dosyasını (sınıf cx cy w h, 0-1 arası) piksel xyxy kutulara çevirir."""
     etiket = Path(str(goruntu_yolu).replace(f"{os.sep}images{os.sep}", f"{os.sep}labels{os.sep}")).with_suffix(".txt")
     if not etiket.exists():
         return np.zeros(0, int), np.zeros((0, 4))
@@ -57,11 +37,10 @@ def etiketleri_oku(goruntu_yolu, w, h):
 
 
 def eslestir(tahmin_sinif, gt_sinif, iou):
-    """Her tahmin, her IoU eşiğinde doğru mu? (Ultralytics'in kullandığı yöntemle aynı)"""
     dogru = np.zeros((len(tahmin_sinif), len(IOUV)), bool)
     iou = iou * (gt_sinif[:, None] == tahmin_sinif[None, :])
     for i, t in enumerate(IOUV):
-        m = np.array(np.nonzero(iou >= t)).T  # (gt, tahmin) çiftleri
+        m = np.array(np.nonzero(iou >= t)).T
         if len(m):
             if len(m) > 1:
                 m = m[iou[m[:, 0], m[:, 1]].argsort()[::-1]]
@@ -72,7 +51,6 @@ def eslestir(tahmin_sinif, gt_sinif, iou):
 
 
 def sinif_eslemesi(names):
-    """Hazır COCO modelinin kedi/köpek sınıflarını veri setinin sınıf numaralarına çevirir."""
     def bul(*kelimeler):
         for i, ad in names.items():
             if any(k in str(ad).lower() for k in kelimeler):
@@ -95,12 +73,11 @@ def degerlendir(model_yolu, goruntuler, names, coco_mu, device):
     eslem = sinif_eslemesi(names) if coco_mu else None
     siniflar = list(eslem) if coco_mu else None
 
-    # Isınma (ilk tahminler yavaş olur, FPS'i bozmasın)
     ilk = cv2.imread(str(goruntuler[0]))
     for _ in range(5):
         model.predict(ilk, device=device, verbose=False)
 
-    istatistik = []  # (dogru, guven, tahmin_sinif, gt_sinif)
+    istatistik = []
     sureler = []
     bos_kare = bos_alarm = 0
     alarm_toplam = alarm_hatali = 0
@@ -111,7 +88,7 @@ def degerlendir(model_yolu, goruntuler, names, coco_mu, device):
         gt_sinif, gt_kutu = etiketleri_oku(yol, w, h)
 
         r = model.predict(img, conf=0.001, classes=siniflar, device=device, verbose=False)[0]
-        sureler.append(sum(r.speed.values()))  # ms
+        sureler.append(sum(r.speed.values()))
         kutu = r.boxes.xyxy.cpu().numpy()
         guven = r.boxes.conf.cpu().numpy()
         sinif = r.boxes.cls.cpu().numpy().astype(int)
@@ -166,7 +143,6 @@ def main():
         ("Backbone dondurulmuş", f"{a.deneyler}/donuk/weights/best.pt", False),
         ("Tam fine-tune", f"{a.deneyler}/tam/weights/best.pt", False),
         ("Sıfırdan eğitim", f"{a.deneyler}/sifirdan/weights/best.pt", False),
-        # Roboflow'da veri artırımı yapılmış setle eğitilen model (varsa)
         ("Roboflow artırımlı + dondurulmuş", "deneyler_roboflow/donuk/weights/best.pt", False),
     ]
     satirlar = []
@@ -179,10 +155,10 @@ def main():
 
     tablo = pd.DataFrame(satirlar)
     os.makedirs(a.cikti, exist_ok=True)
-    tablo.to_csv(f"{a.cikti}/karsilastirma.csv", index=False, encoding="utf-8-sig")  # Excel Türkçe karakter için
+    tablo.to_csv(f"{a.cikti}/karsilastirma.csv", index=False, encoding="utf-8-sig")
     with open(f"{a.cikti}/karsilastirma.md", "w", encoding="utf-8") as f:
         try:
-            f.write(tablo.to_markdown(index=False))  # 'tabulate' paketi gerekir
+            f.write(tablo.to_markdown(index=False))
         except ImportError:
             f.write(tablo.to_string(index=False))
     print("\n" + tablo.to_string(index=False))

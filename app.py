@@ -1,41 +1,47 @@
 import hmac
+import io
 import os
 import socket
 import time
 from datetime import time as dtime
+from functools import partial
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pandas as pd
+import segno
 import streamlit as st
 from streamlit_image_coordinates import streamlit_image_coordinates
+from ultralytics import YOLO
 
 import bildirim
 from ayarlar import AyarHatasi, secrets_oku
-from db import init_db, get_violations
+from db import init_db, get_violations, log_violation
 import tanima
 from istatistik import istatistik_sekmesi
-from izleyici import HAZIR_MODEL, VIDEO_KLASORU, Izleyici, ip_kamera_ac, open_camera
+from izleyici import (HAZIR_MODEL, KALICI_AYARLAR, VIDEO_KLASORU, Izleyici, hayvan_siniflari, ip_kamera_ac,
+                      kareyi_isle, open_camera)
 from zones import load_zones, save_zones, draw_zones, hours_text
 
-st.set_page_config(page_title="Evcil Hayvan İzleme", layout="wide")
+st.set_page_config(page_title="Evcil Hayvan İzleme", page_icon="🐾", layout="wide")
+st.markdown("<style>@media (max-width: 640px) { h1 { font-size: 1.6rem !important; } }</style>",
+            unsafe_allow_html=True)
 init_db()
 os.makedirs("snapshots", exist_ok=True)
 
-EDITOR_MAX_W = 800  # bölge düzenleyicide görüntünün en fazla genişliği
-EKRAN_FPS = 15      # tarayıcıya saniyede en fazla kaç kare gönderilsin (telefon/Wi-Fi için yeterli)
+EDITOR_MAX_W = 800
+EKRAN_FPS = 15
+TEST_MAX_W = 1280
+VIDEO_UZANTILARI = ["mp4", "mov", "avi", "mkv", "webm", "m4v", "3gp"]
 
 
 @st.cache_resource
 def get_izleyici():
-    """Tüm sayfalar (bilgisayar, telefon) aynı tek işçiyi kullanır."""
     return Izleyici()
 
 
 def panel_sifresi():
-    """.streamlit/secrets.toml içindeki [panel] sifre değeri; yoksa boş.
-    Dosya bozuksa paneli AÇMA (şifre sessizce devre dışı kalmasın)."""
     try:
         return str(secrets_oku().get("panel", {}).get("sifre", "")).strip()
     except AyarHatasi as e:
@@ -44,7 +50,6 @@ def panel_sifresi():
 
 
 def sifre_kontrol():
-    """Şifre tanımlıysa, doğru girilene kadar paneli gösterme."""
     sifre = panel_sifresi()
     if not sifre or st.session_state.get("giris_ok"):
         return
@@ -59,10 +64,9 @@ def sifre_kontrol():
 
 
 def yerel_ip():
-    """Bilgisayarın ev ağındaki adresi (telefondan bağlanmak için). Dışarıya veri gönderilmez."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))  # sadece hangi ağ kartının kullanılacağını seçer
+            s.connect(("10.255.255.255", 1))
             return s.getsockname()[0]
     except OSError:
         return None
@@ -71,19 +75,19 @@ def yerel_ip():
 def history_df():
     rows = get_violations(50)
     df = pd.DataFrame(rows, columns=["Zaman", "Hayvan", "Tür", "Güven", "Bölge", "Fotoğraf"])
-    df["Hayvan"] = df["Hayvan"].fillna("-")  # tanıma eklenmeden önceki kayıtlar
+    df["Hayvan"] = df["Hayvan"].fillna("-")
     df["Tür"] = df["Tür"].map(lambda t: {"cat": "Kedi", "dog": "Köpek"}.get(t, t))
     return df
 
 
 def model_listesi():
-    """Hazır model + eğitilmiş modeller (deneyler*/*/weights/best.pt)."""
-    return [HAZIR_MODEL] + sorted(p.as_posix() for p in Path(".").glob("deneyler*/*/weights/best.pt"))
+    egitilmis = sorted(p.as_posix() for p in Path(".").glob("deneyler*/*/weights/best.pt"))
+    return egitilmis or [HAZIR_MODEL]
 
 
 def model_adi(yol):
     if yol == HAZIR_MODEL:
-        return "Hazır model (COCO, eğitimsiz)"
+        return "Hazır model (COCO)"
     deney = Path(yol).parent.parent.name
     on_ek = "Roboflow artırımlı" if "roboflow" in yol else "Eğitilmiş"
     return f"{on_ek}: " + {"donuk": "backbone dondurulmuş", "tam": "tam fine-tune",
@@ -91,9 +95,8 @@ def model_adi(yol):
 
 
 def hayvanlarim_sekmesi():
-    """Hayvan kaydı: ad + tür + birkaç fotoğraf. İhlallerde 'hangisi?' sorusu bunlarla cevaplanır."""
     ss = st.session_state
-    ss.setdefault("pet_yukleme_no", 0)  # kayıttan sonra dosya kutusunu boşaltmak için
+    ss.setdefault("pet_yukleme_no", 0)
     kayit = tanima.kayitlari_oku()
 
     sol, sag = st.columns([2, 3])
@@ -147,22 +150,35 @@ def hayvanlarim_sekmesi():
 def video_listesi():
     os.makedirs(VIDEO_KLASORU, exist_ok=True)
     return sorted(p.as_posix() for p in Path(VIDEO_KLASORU).iterdir()
-                  if p.suffix.lower() in (".mp4", ".avi", ".mov", ".mkv"))
+                  if p.suffix.lower().lstrip(".") in VIDEO_UZANTILARI)
+
+
+def video_kaydet(yuklenen):
+    izl = get_izleyici()
+    calisiyordu = izl.calisiyor
+    if calisiyordu:
+        izl.durdur()
+    hedef = (Path(VIDEO_KLASORU) / os.path.basename(yuklenen.name)).as_posix()
+    with open(hedef, "wb") as f:
+        f.write(yuklenen.getvalue())
+    izl.ayar["video"] = hedef
+    izl.kalici_kaydet()
+    if calisiyordu:
+        izl.baslat()
 
 
 def grab_frame(idx):
-    """Bölge çizmek için tek kare. İzleme açıksa onun son karesini kullan (kamera meşgul)."""
     izl = get_izleyici()
     if izl.calisiyor:
         return None if izl.ham_kare is None else izl.ham_kare.copy()
-    if izl.ayar["kaynak"] == "ip":  # telefon kamerası seçiliyse ondan bir kare
+    if izl.ayar["kaynak"] == "ip":
         cap = ip_kamera_ac(izl.ayar["ip_url"])
         if cap is None:
             return None
         ok, frame = cap.read()
         cap.release()
         return frame if ok else None
-    if izl.ayar["kaynak"] == "video":  # video seçiliyse onun ilk karesi
+    if izl.ayar["kaynak"] == "video":
         if not izl.ayar["video"]:
             return None
         cap = cv2.VideoCapture(izl.ayar["video"])
@@ -178,23 +194,20 @@ def grab_frame(idx):
 
 
 def add_point():
-    """Görüntüye tıklanınca çalışır (sayfa yenilenmeden önce), noktayı taslağa ekler."""
     ss = st.session_state
     click = ss.get("zone_click")
-    # Bileşen son tıklamayı tekrar döndürebilir, aynısını iki kez ekleme
     if not click or click.get("unix_time") == ss.get("last_click"):
         return
     ss.last_click = click.get("unix_time")
     W, H = ss.canvas_size
-    sx, sy = W / click["width"], H / click["height"]  # ekrandaki boyut → gerçek piksel
+    sx, sy = W / click["width"], H / click["height"]
     ss.draft.append([int(click["x"] * sx), int(click["y"] * sy)])
 
 
 def zone_editor(cam_index):
-    """Bölgeler sekmesi: görüntüye tıklayarak poligon çiz, kaydet, listele."""
     ss = st.session_state
-    ss.setdefault("draft", [])        # çizilmekte olan bölgenin noktaları
-    ss.setdefault("bg", None)         # üzerine çizim yapılan kamera karesi
+    ss.setdefault("draft", [])
+    ss.setdefault("bg", None)
     ss.setdefault("last_click", None)
     zones = load_zones()
 
@@ -238,7 +251,6 @@ def zone_editor(cam_index):
             ss.draft = []
             st.rerun()
 
-        # key bölge sayısına bağlı: kayıttan sonra kutu yeni varsayılan adla gelsin
         ad = st.text_input("Bölge adı", value=f"Bolge-{len(zones) + 1}", key=f"ad_{len(zones)}")
         saatli = st.checkbox("Sadece belirli saatlerde yasak olsun")
         if saatli:
@@ -286,31 +298,167 @@ def zone_editor(cam_index):
                 st.rerun()
 
 
+@st.cache_resource
+def test_modeli(yol):
+    model = YOLO(yol)
+    return model, hayvan_siniflari(model.names)
+
+
+@st.cache_resource
+def test_taniyici():
+    return tanima.Taniyici()
+
+
+def foto_oku(dosya):
+    img = cv2.imdecode(np.frombuffer(dosya.getvalue(), np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        return None
+    h, w = img.shape[:2]
+    if w > TEST_MAX_W:
+        img = cv2.resize(img, (TEST_MAX_W, int(h * TEST_MAX_W / w)), interpolation=cv2.INTER_AREA)
+    return img
+
+
+def test_nokta_ekle(anahtar, boyut):
+    ss = st.session_state
+    click = ss.get(f"tik_{anahtar}")
+    if not click or click.get("unix_time") == ss.get(f"son_tik_{anahtar}"):
+        return
+    ss[f"son_tik_{anahtar}"] = click.get("unix_time")
+    W, H = boyut
+    ss.setdefault(f"taslak_{anahtar}", []).append(
+        [int(click["x"] * W / click["width"]), int(click["y"] * H / click["height"])])
+
+
+def foto_test_sekmesi():
+    ss = st.session_state
+    st.caption("Bilgisayardan veya telefondan fotoğraf yükle; sistem kenar çubuğundaki model ve ayarlarla "
+               "(güven eşiği, ihlal yöntemi, bölgeye girme oranı) fotoğrafı inceler. Tek fotoğrafta "
+               "'art arda kare' ve 'bekleme süresi' kuralları uygulanmaz.")
+    dosyalar = st.file_uploader("Fotoğraf yükle", type=["jpg", "jpeg", "png", "webp", "bmp"],
+                                accept_multiple_files=True, key="test_dosyalari")
+    if not dosyalar:
+        st.info("Başlamak için bir veya birkaç fotoğraf yükle. Telefondan açtıysan kameradan da çekebilirsin.")
+        return
+
+    sira = 0
+    if len(dosyalar) > 1:
+        sira = st.selectbox("İncelenecek fotoğraf", range(len(dosyalar)), format_func=lambda i: dosyalar[i].name)
+    dosya = dosyalar[sira]
+    img = foto_oku(dosya)
+    if img is None:
+        st.error(f"'{dosya.name}' okunamadı. JPG veya PNG bir fotoğraf yükle.")
+        return
+    H, W = img.shape[:2]
+    anahtar = f"{dosya.name}_{dosya.size}"
+
+    mod = st.radio("Yasak bölge", ["ciz", "kayitli", "yok"], horizontal=True, key="test_bolge_modu",
+                   format_func={"ciz": "✏️ Bu fotoğrafa bölge çiz", "kayitli": "📐 Kayıtlı bölgeleri kullan",
+                                "yok": "Bölge yok (sadece tespit)"}.get)
+    taslak = ss.setdefault(f"taslak_{anahtar}", [])
+    if mod == "ciz":
+        zones = [{"name": "Test bolgesi", "points": taslak, "frame_size": [W, H],
+                  "enabled": True, "hours": None}] if len(taslak) >= 3 else []
+    elif mod == "kayitli":
+        zones = load_zones()
+        st.caption("Kayıtlı bölgeler kameranın görüntüsüne göre çizildi; bu fotoğrafın açısı farklıysa "
+                   "bölge doğru yere denk gelmeyebilir. O durumda bu fotoğrafa yeni bölge çiz.")
+    else:
+        zones = []
+
+    model, siniflar = test_modeli(ayar["model"])
+    sonuc = img.copy()
+    violated, hit, tespitler = kareyi_isle(model, siniflar, sonuc, zones, dict(ayar), izl.device)
+
+    if mod == "ciz":
+        sol, sag = st.columns(2)
+        with sol:
+            st.markdown("**1) Bölgeyi çiz:** fotoğrafa tıklayarak köşeleri sırayla işaretle (en az 3 nokta).")
+            tuval = img.copy()
+            pts = np.array(taslak, np.int32)
+            if len(pts):
+                cv2.polylines(tuval, [pts], len(pts) >= 3, (0, 255, 255), 2)
+                for p in pts:
+                    cv2.circle(tuval, tuple(int(v) for v in p), 5, (0, 255, 255), -1)
+            streamlit_image_coordinates(cv2.cvtColor(tuval, cv2.COLOR_BGR2RGB), key=f"tik_{anahtar}",
+                                        use_column_width="always", cursor="crosshair",
+                                        on_click=partial(test_nokta_ekle, anahtar, (W, H)))
+            b1, b2 = st.columns(2)
+            if b1.button("↩️ Son noktayı sil", disabled=not taslak, key="test_geri"):
+                taslak.pop()
+                st.rerun()
+            if b2.button("🗑️ Temizle", disabled=not taslak, key="test_temizle"):
+                taslak.clear()
+                st.rerun()
+        kutu = sag
+    else:
+        kutu = st.container()
+
+    with kutu:
+        st.markdown("**Sonuç**" if mod != "ciz" else "**2) Sonuç**")
+        if violated:
+            st.error("🚨 YASAK BÖLGE İHLALİ: " + ", ".join(sorted(violated)))
+        elif tespitler:
+            st.success(f"✅ {len(tespitler)} hayvan bulundu, yasak bölgede değil."
+                       + (" (Önce bölge çiz.)" if mod == "ciz" and not zones else ""))
+        else:
+            st.info("Bu fotoğrafta kedi veya köpek bulunamadı (güven eşiği: "
+                    f"{ayar['conf']:.2f}). Eşiği düşürüp tekrar deneyebilirsin.")
+        st.image(sonuc, channels="BGR", use_container_width=True)
+
+        if tespitler:
+            tablo = pd.DataFrame([{
+                "Tür": {"cat": "Kedi", "dog": "Köpek"}.get(t["tur"], t["tur"]),
+                "Güven": round(t["guven"], 2),
+                "Bölgede kalan": "-" if t["oran"] is None or not zones else f"%{t['oran'] * 100:.0f}",
+                "İhlal edilen bölge": ", ".join(t["bolgeler"]) or "-",
+            } for t in tespitler])
+            st.dataframe(tablo, hide_index=True, use_container_width=True)
+
+        ad = None
+        if hit and tanima.kayitlari_oku():
+            ad, benzerlik = test_taniyici().tani(tanima.kirp(img, hit[3]), tur=hit[0])
+            st.write(f"🐾 Tanınan hayvan: **{ad}** (benzerlik {benzerlik:.2f})")
+
+        if hit and st.button("💾 Bu ihlali geçmişe kaydet", key="test_kaydet",
+                             help="Fotoğraf snapshots/ klasörüne, kayıt veritabanına yazılır; "
+                                  "Telegram açıksa bildirim de gönderilir."):
+            yol = f"snapshots/test_{time.strftime('%Y%m%d_%H%M%S')}.jpg"
+            cv2.imwrite(yol, sonuc)
+            log_violation(hit[0], hit[1], hit[2], yol, pet_name=ad)
+            if ayar["telegram"] and bildirim.hazir_mi():
+                bildirim.ihlal_bildir(hit[0], hit[1], hit[2], yol, time.strftime("%d.%m.%Y %H:%M:%S"), ad)
+            st.success("Kaydedildi. İhlal Geçmişi ve İstatistikler sekmelerinde görünür.")
+
+
+def telefon_qr(adres):
+    buf = io.BytesIO()
+    segno.make(adres, error="m").save(buf, kind="png", scale=6, border=2)
+    return buf.getvalue()
+
+
 sifre_kontrol()
 izl = get_izleyici()
 ayar = izl.ayar
 
 
 def ayar_kaydet(ad):
-    """Kaydırıcı değişince ortak ayara yaz (diğer cihazdaki panel de aynı ayarı kullanır)."""
     ayar[ad] = st.session_state[ad]
+    if ad in KALICI_AYARLAR:
+        izl.kalici_kaydet()
 
 
-# ---------- Kenar çubuğu (ayarlar) ----------
 st.sidebar.title("Ayarlar")
-# Tek buton, etiketi duruma göre değişir (iki ayrı buton eski kopyasını ekranda bırakıyordu)
 if st.sidebar.button("⏹ İzlemeyi durdur" if izl.calisiyor else "▶ İzlemeyi başlat", key="baslat_durdur",
                      type="secondary" if izl.calisiyor else "primary", use_container_width=True):
     if izl.calisiyor:
         izl.durdur()
     else:
         izl.baslat()
-        time.sleep(1)  # kamera açılırken kısa bekle
+        time.sleep(1)
     st.rerun()
-st.sidebar.caption("İzleme arka planda çalışır; sayfayı kapatsan da devam eder.")
 
-# Değerler ortak ayardan gelir, değişince on_change ile geri yazılır
-kilitli = izl.calisiyor  # kaynak/model değişikliği için önce izleme durdurulmalı
+kilitli = izl.calisiyor
 kilit_notu = "Değiştirmek için önce izlemeyi durdur." if kilitli else None
 
 modeller = model_listesi()
@@ -336,23 +484,20 @@ elif ayar["kaynak"] == "ip":
     st.sidebar.caption("Telefon ve bilgisayar aynı Wi-Fi'de olmalı.")
 else:
     videolar = video_listesi()
-    if videolar:
-        if ayar["video"] not in videolar:
-            ayar["video"] = videolar[0]
-        st.sidebar.selectbox("Video", videolar, index=videolar.index(ayar["video"]), key="video",
-                             format_func=os.path.basename, on_change=ayar_kaydet, args=("video",),
-                             disabled=kilitli, help=kilit_notu)
-    else:
-        st.sidebar.caption(f"'{VIDEO_KLASORU}' klasöründe video yok, aşağıdan yükle.")
-    yuklenen = st.sidebar.file_uploader("Video yükle", type=["mp4", "avi", "mov", "mkv"], disabled=kilitli)
+    if videolar and ayar["video"] not in videolar:
+        ayar["video"] = videolar[0]
+    st.session_state.setdefault("video_yukleme_no", 0)
+    yuklenen = st.sidebar.file_uploader("Kendi videonu yükle", type=VIDEO_UZANTILARI,
+                                        key=f"video_dosyasi_{st.session_state.video_yukleme_no}")
     if yuklenen is not None:
-        hedef = os.path.join(VIDEO_KLASORU, os.path.basename(yuklenen.name))
-        if not os.path.exists(hedef) or os.path.getsize(hedef) != yuklenen.size:  # her yenilemede tekrar yazma
-            with open(hedef, "wb") as f:
-                f.write(yuklenen.getbuffer())
-            ayar["video"] = hedef
-            st.session_state.pop("video", None)  # seçim kutusu yeni videoyu göstersin
-            st.rerun()
+        video_kaydet(yuklenen)
+        st.session_state.video_yukleme_no += 1
+        st.session_state.video_mesaj = f"'{os.path.basename(yuklenen.name)}' yüklendi ve seçildi."
+        st.rerun()
+    if st.session_state.get("video_mesaj"):
+        st.sidebar.success(st.session_state.pop("video_mesaj"))
+    elif videolar:
+        st.sidebar.caption(f"Seçili video: {os.path.basename(ayar['video'])}")
 st.sidebar.slider("Güven eşiği", 0.1, 0.9, float(ayar["conf"]), 0.05, key="conf",
                   on_change=ayar_kaydet, args=("conf",))
 st.sidebar.radio("İhlal yöntemi", ["ortusme", "ayak"], index=0 if ayar["yontem"] == "ortusme" else 1,
@@ -367,7 +512,7 @@ if ayar["yontem"] == "ortusme":
         ayar["oran"] = st.session_state["oran_yuzde"] / 100
 
     st.sidebar.slider("Bölgeye girme oranı (%)", 5, 100, int(round(ayar["oran"] * 100)), 5, key="oran_yuzde",
-                      on_change=oran_kaydet, help="Hayvan kutusunun en az bu kadarı bölgedeyse ihlal sayılır.")
+                      on_change=oran_kaydet)
 st.sidebar.slider("Art arda kare sayısı", 1, 15, int(ayar["streak_needed"]), key="streak_needed",
                   on_change=ayar_kaydet, args=("streak_needed",))
 st.sidebar.slider("Kayıt bekleme süresi (sn)", 1, 60, int(ayar["cooldown"]), key="cooldown",
@@ -386,19 +531,25 @@ elif st.sidebar.button("Deneme mesajı gönder"):
 if izl.backend is not None:
     st.sidebar.caption(f"Kamera arka ucu: {izl.backend}")
 
-# Telefondan erişim bilgisi (sadece telefondan erişim açıkken görünür)
 if st.get_option("server.address") == "0.0.0.0":
     st.sidebar.divider()
     ip = yerel_ip()
     port = st.get_option("server.port")
-    st.sidebar.markdown(f"📱 **Telefondan aç:**  \n`http://{ip}:{port}`" if ip else "📱 Ağ adresi bulunamadı.")
+    if ip:
+        adres = f"http://{ip}:{port}"
+        st.sidebar.markdown(f"📱 **Telefondan aç:** telefonun kamerasıyla kodu okut  \n`{adres}`")
+        st.sidebar.image(telefon_qr(adres), width=170)
+        st.sidebar.caption("Telefon bilgisayarla aynı Wi-Fi'de olmalı. Tarayıcı menüsünden "
+                           "\"Ana ekrana ekle\" dersen uygulama gibi açılır.")
+    else:
+        st.sidebar.markdown("📱 Ağ adresi bulunamadı (bilgisayar Wi-Fi'ye bağlı mı?).")
     if not panel_sifresi():
         st.sidebar.warning("Panel şifresiz! Aynı Wi-Fi'deki herkes kamerayı görebilir. "
                            "secrets.toml'a [panel] sifre ekle.")
 
 st.title("🐾 Evcil Hayvan İzleme ve Yasak Bölge İhlal Tespiti")
-tab_live, tab_zone, tab_pet, tab_hist, tab_stat = st.tabs(
-    ["Canlı Görüntü", "Bölgeler", "Hayvanlarım", "İhlal Geçmişi", "İstatistikler"])
+tab_live, tab_zone, tab_test, tab_pet, tab_hist, tab_stat = st.tabs(
+    ["Canlı Görüntü", "Bölgeler", "Fotoğrafla Test", "Hayvanlarım", "İhlal Geçmişi", "İstatistikler"])
 
 with tab_live:
     status_slot = st.empty()
@@ -411,14 +562,15 @@ with tab_hist:
     hist_slot = st.empty()
     hist_slot.dataframe(history_df(), use_container_width=True)
 
+with tab_test:
+    foto_test_sekmesi()
+
 with tab_pet:
     hayvanlarim_sekmesi()
 
 with tab_stat:
     istatistik_sekmesi()
 
-# ---------- Canlı döngü ----------
-# Bu sayfa sadece işçinin son karesini gösterir; kamera/YOLO/kayıt işçide.
 if izl.calisiyor:
     son_kare, son_sayac = None, izl.kayit_sayaci
     while izl.calisiyor:
@@ -428,14 +580,13 @@ if izl.calisiyor:
                 status_slot.error("🚨 YASAK BÖLGE İHLALİ: " + ", ".join(sorted(izl.ihlal)))
             else:
                 status_slot.success("✅ Her şey normal")
-            # JPEG: PNG'ye göre çok daha küçük, telefonda/Wi-Fi'de akıcı
             frame_slot.image(kare, channels="BGR", output_format="JPEG", use_container_width=True)
             son_kare = kare
-        if izl.kayit_sayaci != son_sayac:  # yeni ihlal kaydedildi -> geçmişi yenile
+        if izl.kayit_sayaci != son_sayac:
             son_sayac = izl.kayit_sayaci
             hist_slot.dataframe(history_df(), use_container_width=True)
         time.sleep(1 / EKRAN_FPS)
-    st.rerun()  # izleme başka bir cihazdan durdurulduysa butonları güncelle
+    st.rerun()
 elif izl.hata:
     status_slot.error(izl.hata)
 else:

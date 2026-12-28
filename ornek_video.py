@@ -1,11 +1,3 @@
-"""Test setindeki fotoğraflardan örnek bir kedi/köpek videosu üretir (slayt gösterisi gibi).
-
-Evde hayvan olmadığı için paneli ve ihlal kaydını uçtan uca denemek / sunumda göstermek için.
-Her fotoğraf FOTO_SURE saniye ekranda kalır; arada hayvansız ev fotoğrafları da var (alarm çalmamalı).
-
-Kullanım:  python ornek_video.py   ->  videolar/ornek_kedi_kopek.mp4
-Gerçek bir video (ör. telefonla çekilmiş ya da internetten indirilmiş) panelden de yüklenebilir.
-"""
 import os
 import random
 from pathlib import Path
@@ -16,12 +8,11 @@ import numpy as np
 TEST = Path("veri/coco_kedikopek/test")
 CIKTI = Path("videolar/ornek_kedi_kopek.mp4")
 W, H, FPS = 640, 480, 15
-FOTO_SURE = 3  # saniye
+FOTO_SURE = 3
 HAYVANLI, HAYVANSIZ = 14, 4
 
 
 def sigdir(img):
-    """Oranı bozmadan 640x480'e sığdırır, kenarları siyah doldurur."""
     h, w = img.shape[:2]
     o = min(W / w, H / h)
     kucuk = cv2.resize(img, (int(w * o), int(h * o)))

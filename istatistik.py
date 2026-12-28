@@ -1,4 +1,3 @@
-"""Panelin "İstatistikler" sekmesi: özet kutucuklar, günlük ihlal, saat ısı haritası, bölge dağılımı."""
 from datetime import datetime, timedelta
 
 import altair as alt
@@ -7,15 +6,14 @@ import streamlit as st
 
 from db import get_all_violations
 
-MAVI = "#2a78d6"  # tek seri rengi
-# Isı haritası: tek renk (mavi), açıktan koyuya = az'dan çok'a
+MAVI = "#2a78d6"
 ISI_RAMPASI = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 GUNLER = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
 HAYVAN_TR = {"cat": "Kedi", "dog": "Köpek"}
 ARALIKLAR = {"Son 7 gün": 7, "Son 30 gün": 30, "Son 90 gün": 90, "Tümü": None}
 
 
-TANIMSIZ = "Tanımsız"  # hayvan tanıma eklenmeden önceki / kayıtlı hayvan yokken olan ihlaller
+TANIMSIZ = "Tanımsız"
 
 
 def veriyi_hazirla():
@@ -27,7 +25,6 @@ def veriyi_hazirla():
 
 
 def hayvan_grafigi(df):
-    """Hangi hayvan kaç ihlal yaptı? (+ en çok girdiği bölge ve saat, fareyle üstüne gelince)"""
     satirlar = []
     for ad, g in df.groupby("ad"):
         bolgeler = g["bolge"].fillna("?").str.split(", ").explode().value_counts()
@@ -50,7 +47,7 @@ def gunluk_grafik(df, gun_sayisi):
     tum_gunler = pd.date_range(bas, pd.Timestamp(datetime.now().date()), freq="D")
     tablo = (df.assign(gun=df["zaman"].dt.normalize())
                .pivot_table(index="gun", columns="hayvan", values="guven", aggfunc="count", fill_value=0)
-               .reindex(tum_gunler, fill_value=0))  # ihlal olmayan günler de 0 olarak görünsün
+               .reindex(tum_gunler, fill_value=0))
     for h in ("Kedi", "Köpek"):
         if h not in tablo:
             tablo[h] = 0
@@ -58,7 +55,7 @@ def gunluk_grafik(df, gun_sayisi):
     tablo = tablo.rename_axis("Gün").reset_index()
 
     return alt.Chart(tablo).mark_bar(color=MAVI, cornerRadiusTopLeft=4, cornerRadiusTopRight=4,
-                                     width=alt.RelativeBandSize(0.8)).encode(  # her gün bir dolu çubuk
+                                     width=alt.RelativeBandSize(0.8)).encode(
         x=alt.X("yearmonthdate(Gün):T", title=None, axis=alt.Axis(format="%d.%m", labelAngle=0, grid=False)),
         y=alt.Y("Toplam:Q", title="İhlal sayısı", axis=alt.Axis(tickMinStep=1)),
         tooltip=[alt.Tooltip("yearmonthdate(Gün):T", title="Gün", format="%d.%m.%Y"),
@@ -69,7 +66,6 @@ def gunluk_grafik(df, gun_sayisi):
 def isi_haritasi(df):
     sayim = (df.assign(Gün=df["zaman"].dt.dayofweek.map(lambda i: GUNLER[i]), Saat=df["zaman"].dt.hour)
                .groupby(["Gün", "Saat"]).size().rename("İhlal").reset_index())
-    # 7 gün x 24 saatin hepsi görünsün (boş hücreler 0)
     izgara = pd.MultiIndex.from_product([GUNLER, range(24)], names=["Gün", "Saat"]).to_frame(index=False)
     sayim = izgara.merge(sayim, how="left").fillna({"İhlal": 0})
 
@@ -82,10 +78,9 @@ def isi_haritasi(df):
 
 
 def bolge_grafigi(df):
-    # Bir kayıt birden fazla bölgede olabilir ("Mutfak, Koltuk") -> ayır
     b = df["bolge"].fillna("?").str.split(", ").explode().value_counts().rename_axis("Bölge").reset_index(name="İhlal")
     taban = alt.Chart(b).encode(y=alt.Y("Bölge:N", sort="-x", title=None,
-                                        axis=alt.Axis(labelOverlap=False, labelLimit=200)))  # tüm adlar görünsün
+                                        axis=alt.Axis(labelOverlap=False, labelLimit=200)))
     cubuk = taban.mark_bar(color=MAVI, cornerRadiusTopRight=4, cornerRadiusBottomRight=4).encode(
         x=alt.X("İhlal:Q", title="İhlal sayısı", axis=alt.Axis(tickMinStep=1)),
         tooltip=["Bölge:N", "İhlal:Q"])
@@ -112,7 +107,6 @@ def istatistik_sekmesi():
         st.info("Bu aralıkta ihlal yok.")
         return
 
-    # Hayvanlara göre karşılaştırma (filtre uygulanmadan önce: hepsi yan yana görünsün)
     if (df["ad"] != TANIMSIZ).any():
         st.subheader("Hangi hayvan en çok ihlal yaptı?")
         grafik, ozet = hayvan_grafigi(df)

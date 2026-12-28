@@ -1,26 +1,14 @@
-"""Webcam'den eğitim için kare toplar.
-
-Kullanım:  python veri_topla.py
-  BOŞLUK : o anki kareyi kaydet
-  A      : otomatik kayıt aç/kapat (her OTO_ARALIK saniyede bir kare)
-  Q / Esc: çık
-
-Kareler veri/ham/ klasörüne kaydedilir. Sonra bu klasörü Roboflow'a yükleyip etiketlersin.
-Evde hayvan yoksa: telefonda/monitörde kedi-köpek videosu açıp kameraya göster.
-Hayvansız boş oda kareleri de topla (yanlış alarmı azaltmak için önemli).
-"""
 import os
 import time
 
 import cv2
 
 KAYIT_KLASORU = os.path.join("veri", "ham")
-OTO_ARALIK = 1.0  # saniye
+OTO_ARALIK = 1.0
 KAMERA_NO = 0
 
 
 def open_camera(idx):
-    """Birden fazla arka ucu dener, kamera ısınana kadar bekler (app.py ile aynı mantık)."""
     for backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
         cap = cv2.VideoCapture(idx, backend)
         if cap.isOpened():
@@ -63,7 +51,6 @@ def main():
             sayac += 1
             son_kayit = time.time()
 
-        # Yazıları kopyaya çiz, kaydedilen kare temiz kalsın
         ekran = kare.copy()
         durum = "OTOMATIK KAYIT ACIK" if otomatik else "Bosluk: kaydet | A: otomatik | Q: cik"
         renk = (0, 0, 255) if otomatik else (255, 255, 255)

@@ -1,11 +1,3 @@
-"""Tanıma denemesi için Wikimedia Commons'tan bilinen hayvanların fotoğraflarını indirir.
-
-Her hayvanın aynı bireye ait birden çok fotoğrafı var -> kayıt + tanıma testi yapılabilir.
-Fotoğraflar serbest lisanslı (Creative Commons / kamu malı), 640 px genişliğe küçültülmüş halleri iner.
-Kaynak listesi (lisans ve sayfa adresiyle) her klasörde kaynaklar.txt dosyasına yazılır.
-
-Kullanım:  python hayvan_indir.py   ->  veri/hayvanlar/<ad>/*.jpg
-"""
 import time
 from pathlib import Path
 
@@ -13,8 +5,8 @@ import requests
 
 API = "https://commons.wikimedia.org/w/api.php"
 HEDEF = Path("veri/hayvanlar")
-EN_FAZLA = 30  # hayvan başına
-HAYVANLAR = {  # klasör adı: (Commons kategorisi, tür)
+EN_FAZLA = 30
+HAYVANLAR = {
     "Larry": ("Larry (cat)", "cat"),
     "Gladstone": ("Gladstone (cat)", "cat"),
     "Palmerston": ("Palmerston (cat)", "cat"),
@@ -32,7 +24,7 @@ def api(**params):
             r = S.get(API, params={**params, "format": "json"}, timeout=30)
             return r.json()
         except Exception:
-            time.sleep(3 * (deneme + 1))  # Commons yoğunsa bekle
+            time.sleep(3 * (deneme + 1))
     return {}
 
 
@@ -68,7 +60,7 @@ def main():
                     r = S.get(adres, timeout=30)
                     r.raise_for_status()
                     yol.write_bytes(r.content)
-                    time.sleep(0.3)  # Commons'u yormamak için
+                    time.sleep(0.3)
                 except Exception as e:
                     print(f"  inemedi: {baslik} ({e})")
                     continue

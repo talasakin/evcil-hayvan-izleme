@@ -1,34 +1,20 @@
-# (Not: .gitignore'da açıklama sadece satır başında # ile yazılabilir)
-
-# --- GİZLİ: asla yüklenmemeli ---
-# Telegram token, Roboflow anahtarı, panel şifresi
 .streamlit/secrets.toml
 
-# --- Kişisel veriler (ev görüntüleri, ihlal kayıtları) ---
-# violations.db (gerçek kayıtlar), demo.db (demo_veri.py yeniden üretir)
 *.db
-# ihlal fotoğrafları (evinin içi)
 snapshots/
-# kayıtlı hayvanların fotoğrafları
 hayvanlar/
+panel_ayarlari.json
 
-# --- Büyük ve yeniden üretilebilen dosyalar ---
-# ~680 MB: coco_hazirla.py, hayvan_indir.py, roboflow_islem.py ile tekrar iner (webcam kareleri veri/ham de burada)
 veri/
-# ornek_video.py ile tekrar üretilir
 videolar/
-# yolo11n.pt vb. hazır modeller: Ultralytics ilk kullanımda kendisi indirir
 /*.pt
-# eğitilmiş modellerden sadece en iyi ağırlıklar (best.pt) saklanır
 deneyler*/*/weights/last.pt
 runs/
 
-# --- Python / editör / araç dosyaları ---
 .venv/
 .venv_roboflow/
 __pycache__/
 *.pyc
 .idea/
-.claude/
 *_log.txt
 *_log?.txt

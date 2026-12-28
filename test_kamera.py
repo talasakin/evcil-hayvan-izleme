@@ -8,18 +8,17 @@ from db import init_db, log_violation
 
 init_db()
 os.makedirs("snapshots", exist_ok=True)
-STREAK_NEEDED = 5     # art arda kaç karede ihlal sayılsın
-COOLDOWN_SEC = 10     # iki kayıt arası bekleme
+STREAK_NEEDED = 5
+COOLDOWN_SEC = 10
 streak = 0
 last_log = 0
 
 device = 0 if torch.cuda.is_available() else "cpu"
 print("Cihaz:", "GPU" if device == 0 else "CPU")
 
-model = YOLO("yolo11n.pt")  # ilk çalıştırmada otomatik iner
-CAT, DOG = 15, 16  # COCO sınıf numaraları
+model = YOLO("yolo11n.pt")
+CAT, DOG = 15, 16
 
-# Yasak bölge (kamera 640x480 varsayımıyla), sonra fareyle çizdireceğiz
 zone = np.array([[100, 250], [540, 250], [540, 460], [100, 460]], np.int32)
 
 cap = cv2.VideoCapture(0)
@@ -37,7 +36,7 @@ while True:
     hit = None
     for box in results.boxes:
         x1, y1, x2, y2 = map(int, box.xyxy[0])
-        foot = (int((x1 + x2) / 2), y2)  # kutunun alt-orta noktası
+        foot = (int((x1 + x2) / 2), y2)
         inside = cv2.pointPolygonTest(zone, foot, False) >= 0
         violation |= inside
         if inside:
@@ -50,7 +49,6 @@ while True:
         cv2.putText(frame, f"{label} {float(box.conf[0]):.2f}", (x1, y1 - 8),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
 
-    # Bölgeyi çiz
     zone_color = (0, 0, 255) if violation else (255, 200, 0)
     cv2.polylines(frame, [zone], True, zone_color, 2)
     if violation:

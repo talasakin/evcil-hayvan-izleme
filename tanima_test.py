@@ -1,12 +1,3 @@
-"""Hayvan tanımanın doğruluğunu ölçer (Commons'tan inen bilinen hayvanlarla).
-
-1. veri/hayvanlar/<ad>/ fotoğraflarında YOLO ile hayvanı bulur, kırpar
-   (birden fazla aynı tür hayvan olan fotoğraflar atlanır: hangisinin kim olduğu belirsiz)
-2. Her hayvanın KAYIT_SAYISI fotoğrafı "kayıt", kalanı "test" olur (rastgele, TEKRAR kez)
-3. Parmak izinin renk/YOLO ağırlığını dener, en iyisini seçer
-4. "Bilinmeyen" eşiğini ölçer: bir hayvan kayıtlı değilken yanlışlıkla başkası sanılıyor mu?
-Sonuç: sonuclar/tanima_testi.md  (+ seçilen değerleri tanima.py'ye yazman için ekrana basar)
-"""
 import random
 from pathlib import Path
 
@@ -14,7 +5,7 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
-from tanima import kirp, parcalar  # panelin kullandığı yolun aynısı (segmentasyon + yedek)
+from tanima import kirp, parcalar
 
 KAYNAK = Path("veri/hayvanlar")
 KIRPIK = Path("veri/hayvanlar_kirpik")
@@ -23,7 +14,7 @@ AGIRLIKLAR = [0.0, 0.25, 0.5, 0.75, 1.0]
 
 
 def kirpilmislari_hazirla(model):
-    veriler = {}  # ad -> (tur, [(derin, renk)])
+    veriler = {}
     for klasor in sorted(p for p in KAYNAK.iterdir() if p.is_dir()):
         tur = (klasor / "kaynaklar.txt").read_text(encoding="utf-8").splitlines()[0].split("\t")[1]
         sinif = [k for k, v in model.names.items() if v == tur]
@@ -34,10 +25,10 @@ def kirpilmislari_hazirla(model):
             if img is None:
                 continue
             r = model.predict(img, classes=sinif, conf=0.5, verbose=False)[0]
-            if len(r.boxes) != 1:  # hayvan yok ya da birden fazla -> belirsiz, atla
+            if len(r.boxes) != 1:
                 continue
             kesit = kirp(img, r.boxes.xyxy[0].tolist())
-            if min(kesit.shape[:2]) < 40:  # çok küçük, tanınmaz
+            if min(kesit.shape[:2]) < 40:
                 continue
             cv2.imwrite(str(KIRPIK / klasor.name / foto.name), kesit)
             ozellikler.append(parcalar(model, kesit, tur))
@@ -55,7 +46,6 @@ def puanla(galeri, iz):
 
 
 def deney(veriler, w, rnd):
-    """Bir rastgele bölme: doğruluk + doğru eşleşme puanları + 'kayıtsız hayvan' puanları."""
     galeri, testler = {}, []
     for ad, (tur, oz) in veriler.items():
         idx = list(range(len(oz)))
@@ -70,7 +60,6 @@ def deney(veriler, w, rnd):
         dogru += tahmin == ad
         if tahmin == ad:
             dogru_puan.append(p[ad])
-        # Bu hayvan hiç kayıtlı olmasaydı: en yüksek puan (yanlışlıkla başkası sanılma riski)
         digerleri = {a: v for a, v in p.items() if a != ad}
         if digerleri:
             yabanci_puan.append(max(digerleri.values()))
@@ -96,8 +85,6 @@ def main():
     w, dogruluk, sonuc = en_iyi
     dp = np.concatenate([s[1] for s in sonuc])
     yp = np.concatenate([s[2] for s in sonuc])
-    # Eşik: doğru eşleşmelerin %95'ini kabul edecek değer (evde kayıtsız hayvan nadir,
-    # kayıtlı hayvanı boşuna "Bilinmeyen" yapmamak daha önemli)
     esik = float(np.percentile(dp, 5))
     red = float((yp < esik).mean())
 

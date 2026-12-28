@@ -13,9 +13,11 @@ Ev kamerasında kedi ve köpekleri YOLO ile gerçek zamanlı tespit eden, hayvan
 - **Hayvan tanıma:** Kayıtlı hayvanlardan hangisinin ihlal yaptığını bulur (segmentasyon + YOLO özellikleri + renk; testte %89,7 doğruluk)
 - **Kayıt:** İhlal anının fotoğrafı ve zaman damgası SQLite veritabanına yazılır
 - **Streamlit paneli:** Canlı görüntü, bölge çizimi, hayvan kaydı, ihlal geçmişi ve istatistikler (günlük grafik, gün/saat ısı haritası, en çok ihlal yapan hayvan)
-- **Telegram:** İhlalde telefona fotoğraflı bildirim
-- **Telefondan erişim:** Aynı Wi-Fi'deki telefondan panel açılabilir; şifre korumalı
-- **Video kaynağı:** Kamera yerine video dosyasıyla da test edilebilir
+- **Telegram:** İhlalde telefona fotoğraflı bildirim; panelden açılıp kapatılır, tercih hatırlanır
+- **Telefondan erişim:** Aynı Wi-Fi'deki telefondan panel açılabilir (panelde QR kod); şifre korumalı
+- **Telefon kamerası:** Telefondaki IP kamera uygulamasının yayını görüntü kaynağı olarak kullanılabilir; seçilen kaynak ve telefon adresi panel kapatılıp açılınca da hatırlanır
+- **Fotoğrafla test:** Dışarıdan yüklenen fotoğraflarda, canlı izlemeyle aynı kuralla tespit + bölge kontrolü + hayvan tanıma; fotoğrafa geçici bölge çizilebilir, sonuç istenirse ihlal geçmişine kaydedilir
+- **Video kaynağı:** Kamera yerine video dosyasıyla da test edilebilir; kendi videon panelden yüklenir (en fazla 1 GB, sınır `.streamlit/config.toml` içinde) ve son yüklenen video hatırlanır
 
 ## Mimari
 
@@ -33,8 +35,17 @@ Kamera, YOLO ve kayıt işlemleri tek bir arka plan işçisinde çalışır. Bu 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate
-# NVIDIA ekran kartı varsa önce CUDA'lı PyTorch (requirements.txt içindeki nota bak)
+pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
 pip install -r requirements.txt
+```
+
+Proje Python 3.13 ile denendi. PyTorch satırı NVIDIA ekran kartı içindir; ekran kartı yoksa atlanır, ikinci komut CPU sürümünü kurar.
+
+Roboflow betiği (`roboflow_islem.py`) kendi OpenCV sürümünü getirdiği için ayrı bir ortama kurulur:
+
+```bash
+python -m venv .venv_roboflow
+.venv_roboflow\Scripts\pip install roboflow
 ```
 
 İsteğe bağlı ayarlar için `.streamlit/secrets.toml.ornek` dosyasını `secrets.toml` adıyla kopyalayıp doldurun: panel şifresi, Telegram bot bilgileri, Roboflow anahtarı.
@@ -45,7 +56,10 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-- **Telefondan erişim:** `streamlit run app.py --server.address 0.0.0.0`
+- **Telefondan erişim:** `baslat.bat` dosyasına çift tıklayın (veya `streamlit run app.py --server.address 0.0.0.0`).
+  Kenar çubuğundaki QR kodu telefonun kamerasıyla okutun; telefon bilgisayarla aynı Wi-Fi'de olmalı.
+  İlk çalıştırmada Windows güvenlik duvarı sorarsa **Özel ağlar** için izin verin. Panel şifresi
+  (`secrets.toml` → `[panel] sifre`) tanımlamanız önerilir.
 - **Örnek video üretmek (kamera/hayvan yoksa):** `python ornek_video.py` (önce `python coco_hazirla.py`)
 - **Demo istatistik verisi:** `python demo_veri.py`, ardından `$env:IHLAL_DB="demo.db"; streamlit run app.py`
 
