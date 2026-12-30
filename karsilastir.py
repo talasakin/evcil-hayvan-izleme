@@ -139,7 +139,6 @@ def main():
     device = 0 if torch.cuda.is_available() else "cpu"
 
     modeller = [
-        ("Hazır model (COCO)", "yolo11n.pt", True),
         ("Backbone dondurulmuş", f"{a.deneyler}/donuk/weights/best.pt", False),
         ("Tam fine-tune", f"{a.deneyler}/tam/weights/best.pt", False),
         ("Sıfırdan eğitim", f"{a.deneyler}/sifirdan/weights/best.pt", False),

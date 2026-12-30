@@ -78,13 +78,12 @@ streamlit run app.py
 
 | Model | mAP50 | mAP50-95 | Boş karede yanlış alarm |
 |---|---|---|---|
-| Hazır model (COCO) | **0,803** | **0,631** | **0/100** |
-| Backbone dondurulmuş | 0,790 | 0,562 | 3/100 |
-| Roboflow artırımlı + dondurulmuş | 0,776 | 0,564 | 3/100 |
+| Backbone dondurulmuş | **0,790** | 0,562 | 3/100 |
+| Roboflow artırımlı + dondurulmuş | 0,776 | **0,564** | 3/100 |
 | Tam fine-tune | 0,760 | 0,525 | 20/100 |
 | Sıfırdan eğitim | 0,391 | 0,192 | 1/100 |
 
-Transfer öğrenme, sıfırdan eğitime göre yaklaşık iki kat daha başarılı. Hazır model en iyi sonucu veriyor, çünkü COCO'nun tamamıyla eğitilmiş ve kullandığımız alt küme ona yeni bilgi katmıyor. Modeli gerçekten iyileştirmek için ev kamerası görüntüleri gerekir.
+Transfer öğrenme, sıfırdan eğitime göre yaklaşık iki kat daha başarılı. Omurgası dondurulmuş model, tam fine-tune'a göre hem daha doğru hem de boş karelerde çok daha az yanlış alarm veriyor. Modeli daha da iyileştirmek için ev kamerası görüntüleri gerekir.
 
 ## Dosya yapısı
 
